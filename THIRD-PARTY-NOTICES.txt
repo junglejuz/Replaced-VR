@@ -1,0 +1,25 @@
+REPLACED VR — Third-Party Notices
+
+This mod uses or bundles the following open-source components:
+
+1. Dear ImGui (MIT License)
+   Copyright (c) 2014-2026 Omar Cornut
+   https://github.com/ocornut/imgui
+
+2. MinHook (BSD 2-Clause License)
+   Copyright (c) 2009-2017 Tsuda Kageyu
+   https://github.com/TsudaKageyu/minhook
+
+3. Khronos OpenXR Loader (Apache License 2.0)
+   Copyright (c) 2017-2026 The Khronos Group Inc.
+   https://github.com/KhronosGroup/OpenXR-SDK
+
+4. Contrast-Adaptive Sharpening shader (inspired by AMD FidelityFX CAS, MIT License)
+   Copyright (c) 2017-2023 Advanced Micro Devices, Inc.
+
+5. Diorama VR architecture & shared VR panel kit
+   Informed by MIT-licensed Unity diorama VR work by scubasteve2365 (OriVR / OriWotWVR)
+   and the VR_Modding shared panel kit.
+
+REPLACED is a trademark of Sad Cat Studios / Thunderful Publishing / Coatsink.
+This is an unofficial fan-made VR mod and is not affiliated with or endorsed by them.
