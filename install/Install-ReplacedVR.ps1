@@ -80,7 +80,7 @@ function Test-IsOurWinhttp([string]$path) {
 
 Write-Host ""
 Write-Info "============================================"
-Write-Info "  REPLACED VR 1.0.0 - Installer"
+Write-Info "  REPLACED VR 1.0.1 - Installer"
 Write-Info "============================================"
 Write-Host ""
 
@@ -191,7 +191,7 @@ try {
 } catch {}
 
 Write-Host ""
-Write-Ok "REPLACED VR 1.0.0 installed cleanly!"
+Write-Ok "REPLACED VR 1.0.1 installed cleanly!"
 Write-Host ""
 Write-Host "How to play:"
 Write-Host "  1. Start Virtual Desktop (VDXR) or SteamVR (set as your active OpenXR runtime)."
