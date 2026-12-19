@@ -5,7 +5,7 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 ZIP_NAME = f"ReplacedVR-{VERSION}.zip"
 DIST_DIR = os.path.join(ROOT, "dist")
 ZIP_PATH = os.path.join(DIST_DIR, ZIP_NAME)

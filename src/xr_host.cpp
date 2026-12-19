@@ -4,7 +4,9 @@
 #include <d3dcompiler.h>
 #include <dxgi.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -255,10 +257,10 @@ struct XrHost::Impl {
 
     // Pacing & latest pose shared between XR thread and Game main thread
     std::mutex poseMtx;
+    std::condition_variable frameReadyCv;
     XrFramePose latestPose{};
     uint64_t latestFrameSeq = 0;
     uint64_t consumedFrameSeq = 0;
-    HANDLE frameReadyEvent = nullptr;
 
     // Stage origin (updated on Recenter once FOCUSED)
     float viewPx = 0.0f, viewPy = 0.0f, viewPz = 0.0f;
@@ -895,7 +897,7 @@ struct XrHost::Impl {
                 fp.frameSeq = ++latestFrameSeq;
                 latestPose = fp;
             }
-            SetEvent(frameReadyEvent);
+            frameReadyCv.notify_one();
 
             // Render ImGui menu texture if open
             bool menuVisible = false;
@@ -1170,7 +1172,6 @@ bool XrHost::Start(const std::string& modDir, const VrConfig& cfg, int stageTexW
     m_impl->modDir = modDir;
     m_impl->cfg = cfg;
     m_impl->menuDrawFn = std::move(menuDraw);
-    m_impl->frameReadyEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr);
     m_impl->state.store(1);
     m_impl->xrThread = std::thread(&Impl::WorkerLoop, m_impl, stageTexW, stageTexH);
     return true;
@@ -1179,8 +1180,8 @@ bool XrHost::Start(const std::string& modDir, const VrConfig& cfg, int stageTexW
 void XrHost::Stop() {
     if (!m_impl) return;
     m_impl->stopFlag.store(true);
+    m_impl->frameReadyCv.notify_all();
     if (m_impl->xrThread.joinable()) m_impl->xrThread.join();
-    if (m_impl->frameReadyEvent) CloseHandle(m_impl->frameReadyEvent);
     delete m_impl;
     m_impl = nullptr;
 }
@@ -1206,16 +1207,12 @@ void XrHost::RequestEyeDump(const std::string& basePath) {
 
 bool XrHost::BeginGameFrame(XrFramePose& outPose, DWORD timeoutMs) {
     if (!m_impl || m_impl->state.load() != 2) return false;
-    {
-        std::lock_guard<std::mutex> lk(m_impl->poseMtx);
-        if (m_impl->latestFrameSeq != m_impl->consumedFrameSeq && m_impl->latestPose.running) {
-            m_impl->consumedFrameSeq = m_impl->latestFrameSeq;
-            outPose = m_impl->latestPose;
-            return outPose.running;
-        }
+    std::unique_lock<std::mutex> lk(m_impl->poseMtx);
+    if (m_impl->latestFrameSeq == m_impl->consumedFrameSeq) {
+        m_impl->frameReadyCv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] {
+            return m_impl->latestFrameSeq != m_impl->consumedFrameSeq || m_impl->stopFlag.load();
+        });
     }
-    WaitForSingleObject(m_impl->frameReadyEvent, timeoutMs);
-    std::lock_guard<std::mutex> lk(m_impl->poseMtx);
     m_impl->consumedFrameSeq = m_impl->latestFrameSeq;
     outPose = m_impl->latestPose;
     return outPose.running;

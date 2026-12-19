@@ -143,6 +143,8 @@ struct UnityRefs {
     Il2CppClass* cCameraShakeOptions = nullptr;
 
     const MethodInfo* mObjGetName = nullptr;
+    const MethodInfo* mObjSetHideFlags = nullptr;
+    const MethodInfo* mObjDestroy = nullptr;
     const MethodInfo* mObjFindByType = nullptr;
     const MethodInfo* mObjFindOfType = nullptr;
     const MethodInfo* mCompGetTransform = nullptr;
@@ -547,6 +549,12 @@ static bool MakeRtidFromTexture(Il2CppObject* tex, std::vector<uint8_t>& outByte
     return InvokeVoid(g_u.mRtidFromTex, outBytes.data(), args);
 }
 
+static bool IsUnityObjAlive(Il2CppObject* obj) {
+    if (!obj) return false;
+    if (!g_u.fObjCachedPtr) return true;
+    return GetValField<void*>(obj, g_u.fObjCachedPtr) != nullptr;
+}
+
 static bool EnsureCopyResources(int w, int h) {
     if (!g_copyCmd && g_u.cCommandBuffer && g_u.mCmdCtor) {
         g_copyCmd = g_il2cpp.object_new(g_u.cCommandBuffer);
@@ -558,16 +566,43 @@ static bool EnsureCopyResources(int w, int h) {
         }
     }
     if (g_eyeRT[0] && g_eyeRT[1] && g_eyeRTW == w && g_eyeRTH == h) {
-        bool c0 = false, c1 = false;
-        InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[0], nullptr, c0);
-        InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[1], nullptr, c1);
-        if (!c0) InvokeVoid(g_u.mRtCreate, g_eyeRT[0], nullptr);
-        if (!c1) InvokeVoid(g_u.mRtCreate, g_eyeRT[1], nullptr);
-        return true;
+        bool alive0 = IsUnityObjAlive(g_eyeRT[0]);
+        bool alive1 = IsUnityObjAlive(g_eyeRT[1]);
+        if (alive0 && alive1) {
+            bool c0 = false, c1 = false;
+            InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[0], nullptr, c0);
+            InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[1], nullptr, c1);
+            if (!c0) {
+                InvokeVoid(g_u.mRtCreate, g_eyeRT[0], nullptr);
+                InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[0], nullptr, c0);
+            }
+            if (!c1) {
+                InvokeVoid(g_u.mRtCreate, g_eyeRT[1], nullptr);
+                InvokeRetValue(g_u.mRtIsCreated, g_eyeRT[1], nullptr, c1);
+            }
+            void* p0 = GetNativeTexPtr(g_eyeRT[0]);
+            void* p1 = GetNativeTexPtr(g_eyeRT[1]);
+            if (c0 && c1 && p0 && p1) {
+                return true;
+            }
+            rlog::Write("EYERT recreating %dx%d (created=%d/%d native=%d/%d)",
+                        w, h, c0 ? 1 : 0, c1 ? 1 : 0, p0 ? 1 : 0, p1 ? 1 : 0);
+        } else {
+            rlog::Write("EYERT recreating %dx%d after Unity unload (alive=%d/%d)",
+                        w, h, alive0 ? 1 : 0, alive1 ? 1 : 0);
+        }
     }
     if (!g_u.cRenderTexture || !g_u.mRtCtor3 || !g_u.mRtCreate) return false;
+    bool setFlagsOk = true;
     for (int i = 0; i < 2; i++) {
         if (g_eyeRT[i]) {
+            if (IsUnityObjAlive(g_eyeRT[i])) {
+                if (g_u.mRtRelease) InvokeVoid(g_u.mRtRelease, g_eyeRT[i], nullptr);
+                if (g_u.mObjDestroy) {
+                    void* dArgs[1] = { g_eyeRT[i] };
+                    InvokeVoid(g_u.mObjDestroy, nullptr, dArgs);
+                }
+            }
             if (g_eyeRTGc[i]) { g_il2cpp.gchandle_free(g_eyeRTGc[i]); g_eyeRTGc[i] = 0; }
             g_eyeRT[i] = nullptr;
         }
@@ -576,6 +611,15 @@ static bool EnsureCopyResources(int w, int h) {
         int depth = 0;
         void* args[3] = { &w, &h, &depth };
         if (!InvokeVoid(g_u.mRtCtor3, rt, args)) return false;
+        // Mark HideAndDontSave (61 = HideInHierarchy | DontSaveInEditor | NotEditable | DontSaveInBuild | DontUnloadUnusedAsset)
+        // so Unity's Resources.UnloadUnusedAssets() during level loads never destroys our eye capture RTs!
+        if (g_u.mObjSetHideFlags) {
+            int hideAndDontSave = 61;
+            void* hfArgs[1] = { &hideAndDontSave };
+            if (!InvokeVoid(g_u.mObjSetHideFlags, rt, hfArgs)) setFlagsOk = false;
+        } else {
+            setFlagsOk = false;
+        }
         bool created = false;
         InvokeRetValue(g_u.mRtCreate, rt, nullptr, created);
         g_eyeRT[i] = rt;
@@ -584,7 +628,7 @@ static bool EnsureCopyResources(int w, int h) {
     }
     g_eyeRTW = w;
     g_eyeRTH = h;
-    rlog::Write("EYERT allocated %dx%d x2", w, h);
+    rlog::Write("EYERT allocated %dx%d x2 (hideFlags=%d)", w, h, setFlagsOk ? 61 : 0);
     g_xr.ResizeStageTextures(w, h);
     return true;
 }
@@ -625,12 +669,6 @@ static std::vector<Il2CppObject*> ExtractCameraList(Il2CppObject* listObj) {
         if (elems[i]) out.push_back(elems[i]);
     }
     return out;
-}
-
-static bool IsUnityObjAlive(Il2CppObject* obj) {
-    if (!obj) return false;
-    if (!g_u.fObjCachedPtr) return true;
-    return GetValField<void*>(obj, g_u.fObjCachedPtr) != nullptr;
 }
 
 static bool CamHasTargetTexture(Il2CppObject* cam) {
@@ -977,7 +1015,7 @@ static void Hook_PresentEncode(Il2CppObject* self, uint64_t* ctxRef, Il2CppObjec
         rlog::Write("PRESENT first call: srcTex=%p size=%dx%d", srcTex, g_lastTexColorW, g_lastTexColorH);
     }
 
-    if (g_activeEye >= 0 && g_activeEye <= 1 && ctxRef && srcTex && g_copyCmd && g_eyeRT[g_activeEye] &&
+    if (g_activeEye >= 0 && g_activeEye <= 1 && ctxRef && srcTex && g_copyCmd && IsUnityObjAlive(g_eyeRT[g_activeEye]) &&
         w == g_eyeRTW && h == g_eyeRTH) {
         int eye = g_activeEye;
 
@@ -1009,6 +1047,13 @@ static void Hook_PresentEncode(Il2CppObject* self, uint64_t* ctxRef, Il2CppObjec
                     void* evArgs[2] = { &cb, &evId };
                     InvokeVoid(g_u.mCmdIssuePlugin, g_copyCmd, evArgs);
                 } else {
+                    static int missLogs = 0;
+                    if (missLogs++ < 10) {
+                        rlog::Write("PRESENT submit skipped: p0=%p p1=%p t0=%p t1=%p alive=%d/%d",
+                                    p0, p1, t0, t1,
+                                    IsUnityObjAlive(g_eyeRT[0]) ? 1 : 0,
+                                    IsUnityObjAlive(g_eyeRT[1]) ? 1 : 0);
+                    }
                     if (t0) t0->Release();
                     if (t1) t1->Release();
                 }
@@ -1442,6 +1487,8 @@ static void ResolveAndHookAll() {
 
     if (g_u.cObject) {
         g_u.mObjGetName = g_il2cpp.class_get_method_from_name(g_u.cObject, "get_name", 0);
+        g_u.mObjSetHideFlags = g_il2cpp.class_get_method_from_name(g_u.cObject, "set_hideFlags", 1);
+        g_u.mObjDestroy = g_il2cpp.class_get_method_from_name(g_u.cObject, "Destroy", 1);
         g_u.fObjCachedPtr = g_il2cpp.class_get_field_from_name(g_u.cObject, "m_CachedPtr");
         void* iter = nullptr;
         while (const MethodInfo* m = g_il2cpp.class_get_methods(g_u.cObject, &iter)) {
@@ -1607,7 +1654,7 @@ static void ResolveAndHookAll() {
     if (g_u.cPresentToCameraRTPass) g_u.mPresentEncode = g_il2cpp.class_get_method_from_name(g_u.cPresentToCameraRTPass, "Encode", 3);
     if (g_u.cCameraShakeOptions) g_u.mShakeGenerate = g_il2cpp.class_get_method_from_name(g_u.cCameraShakeOptions, "GenerateImpulse", 1);
 
-    rlog::Write("HOOKMAP Transform.set_position=%p ScsRender=%p PresentEncode=%p PostDof=%p Shake=%p DofTgt=%p TargetTex=%p CanvasType=%p FindObj=%p",
+    rlog::Write("HOOKMAP Transform.set_position=%p ScsRender=%p PresentEncode=%p PostDof=%p Shake=%p DofTgt=%p TargetTex=%p HideFlags=%p CanvasType=%p FindObj=%p",
                 g_u.mTransSetPosition ? g_u.mTransSetPosition->methodPointer : nullptr,
                 g_u.mScsRenderList ? g_u.mScsRenderList->methodPointer : nullptr,
                 g_u.mPresentEncode ? g_u.mPresentEncode->methodPointer : nullptr,
@@ -1615,6 +1662,7 @@ static void ResolveAndHookAll() {
                 g_u.mShakeGenerate ? g_u.mShakeGenerate->methodPointer : nullptr,
                 g_u.mScsGetDofTarget ? g_u.mScsGetDofTarget->methodPointer : nullptr,
                 g_u.mCamGetTargetTex ? g_u.mCamGetTargetTex->methodPointer : nullptr,
+                g_u.mObjSetHideFlags ? g_u.mObjSetHideFlags->methodPointer : nullptr,
                 g_canvasSysType,
                 g_u.mObjFindByType ? (void*)g_u.mObjFindByType : (void*)g_u.mObjFindOfType);
 
@@ -1640,7 +1688,7 @@ static void ResolveAndHookAll() {
         }
     }
 
-    rlog::Write("READY ReplacedVR 1.0.0 active");
+    rlog::Write("READY ReplacedVR 1.0.1 active");
 }
 
 il2cpp::fn_runtime_invoke orig_il2cpp_runtime_invoke = nullptr;
@@ -1673,7 +1721,7 @@ static DWORD WINAPI InitThread(LPVOID) {
     g_iniPath = g_modDir + "\\ReplacedVR.ini";
 
     rlog::Init(g_modDir, "ReplacedVR.log");
-    rlog::Write("ReplacedVR 1.0.0 (build %s %s)", __DATE__, __TIME__);
+    rlog::Write("ReplacedVR 1.0.1 (build %s %s)", __DATE__, __TIME__);
 
     g_cfg.Load(g_iniPath);
     if (const char* cmdLine = GetCommandLineA()) {

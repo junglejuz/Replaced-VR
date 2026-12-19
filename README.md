@@ -30,7 +30,7 @@ A PC VR mod that lets you play **REPLACED** as a floating 21:9 stereoscopic 3D d
 
 ## Install
 
-1. Download **ReplacedVR-1.0.0.zip** from the [latest release](../../releases/latest) and unpack it (right-click > Extract All, or 7-Zip).
+1. Download **ReplacedVR-1.0.1.zip** from the [latest release](../../releases/latest) and unpack it (right-click > Extract All, or 7-Zip).
 2. Double-click **Install-ReplacedVR.bat**. If Windows SmartScreen asks, choose *More info* > *Run anyway*.
    The installer finds your game folder (or asks you to select it) and puts everything into place for you. No game files are modified.
 3. Make sure your headset software is set as your PC's active OpenXR runtime (Virtual Desktop VDXR, SteamVR, or Meta Quest Link).
